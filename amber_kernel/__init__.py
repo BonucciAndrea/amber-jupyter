@@ -1,6 +1,6 @@
 """amber-jupyter -- a Jupyter kernel for the Amber columnar time-series engine."""
 
-__version__ = "1.9.6"
+__version__ = "2.0.0"
 __all__ = ["AmberKernel", "__version__"]
 
 

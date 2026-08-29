@@ -25,6 +25,21 @@ def kernel():
     manager.shutdown_kernel(now=True)
 
 
+def shell_reply(client, msg_id, timeout=120):
+    """The shell reply to `msg_id`, skipping any that belong to another request.
+
+    A slow-booting kernel -- and this one boots the whole engine in __init__ --
+    answers several of the kernel_info probes that ``wait_for_ready`` sends while
+    it is still coming up, so start-up leaves a handful of stale kernel_info
+    replies queued on the shell channel. Correlating on the parent msg_id is the
+    only way to read *this* request's reply rather than one of those.
+    """
+    while True:
+        reply = client.get_shell_msg(timeout=timeout)
+        if reply["parent_header"].get("msg_id") == msg_id:
+            return reply
+
+
 def run(client, code, timeout=120):
     """Execute `code`; return (reply, [iopub messages])."""
     msg_id = client.execute(code)
@@ -39,7 +54,7 @@ def run(client, code, timeout=120):
         messages.append(msg)
         if msg["msg_type"] == "status" and msg["content"]["execution_state"] == "idle":
             break
-    reply = client.get_shell_msg(timeout=timeout)
+    reply = shell_reply(client, msg_id, timeout)
     return reply, messages
 
 
@@ -160,26 +175,26 @@ def test_unknown_magic_says_so(kernel):
 
 def test_completion_uses_the_live_namespace(kernel):
     run(kernel, "myVeryOwnGlobal:42")
-    kernel.complete("myVeryOwn", 9)
-    reply = kernel.get_shell_msg(timeout=60)
+    msg_id = kernel.complete("myVeryOwn", 9)
+    reply = shell_reply(kernel, msg_id, 60)
     assert "myVeryOwnGlobal" in reply["content"]["matches"]
 
 
 def test_completion_offers_table_columns(kernel):
-    kernel.complete("select from trades where s", 26)
-    reply = kernel.get_shell_msg(timeout=60)
+    msg_id = kernel.complete("select from trades where s", 26)
+    reply = shell_reply(kernel, msg_id, 60)
     assert any(m.startswith("s") for m in reply["content"]["matches"])
 
 
 def test_inspect_shows_what_a_name_holds(kernel):
-    kernel.inspect("trades", 3)
-    reply = kernel.get_shell_msg(timeout=60)
+    msg_id = kernel.inspect("trades", 3)
+    reply = shell_reply(kernel, msg_id, 60)
     assert reply["content"]["found"]
     assert "table" in reply["content"]["data"]["text/plain"]
 
 
 def test_is_complete_tracks_brackets(kernel):
-    kernel.is_complete("(1;2")
-    assert kernel.get_shell_msg(timeout=60)["content"]["status"] == "incomplete"
-    kernel.is_complete("(1;2)")
-    assert kernel.get_shell_msg(timeout=60)["content"]["status"] == "complete"
+    msg_id = kernel.is_complete("(1;2")
+    assert shell_reply(kernel, msg_id, 60)["content"]["status"] == "incomplete"
+    msg_id = kernel.is_complete("(1;2)")
+    assert shell_reply(kernel, msg_id, 60)["content"]["status"] == "complete"

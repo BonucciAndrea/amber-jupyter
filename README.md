@@ -22,13 +22,25 @@ it stays valid for exactly as long as the array does.
 
 ## Install
 
+Work inside a virtual environment — the kernelspec pins the interpreter it was
+installed from (see below), so keeping that interpreter isolated is what makes
+the pin mean something.
+
 ```bash
+python -m venv .venv
+. .venv/bin/activate               # Windows: .venv\Scripts\activate
 pip install amber-jupyter          # pulls in `amber` (the engine) and ipykernel
 python -m amber_kernel.install --sys-prefix
 jupyter lab
 ```
 
 Then pick **Amber** in the launcher.
+
+The `amber` wheel bundles `libamber.so` and the engine's standard-library `.k`
+modules, so the engine boots with no further configuration. If you instead point
+at a separate engine build — an editable checkout, a distro package — set
+`AMBER_HOME` to the directory that contains `amber.k` before launching, and the
+kernel loads the standard library from there.
 
 `--sys-prefix` is the flag to use inside a virtualenv or conda env. A user-level
 kernelspec points at whichever interpreter installed it, so a notebook opened
@@ -167,17 +179,28 @@ jupyter lab examples/quickstart.ipynb
 
 ## Tests
 
+From an activated virtualenv, install the kernel editable with its test extras,
+register the kernelspec, and run the suite:
+
 ```bash
 pip install -e ".[dev]"
 python -m amber_kernel.install --sys-prefix
 python -m pytest tests -q
 ```
 
+The tests spawn a real `amber` kernel, so the `amber` engine has to import in
+this environment. If you built it from a separate checkout rather than the
+bundled wheel, export `AMBER_HOME=/path/to/amber` first so the engine finds its
+standard library.
+
 18 tests, driven over ZMQ against a **real kernel process** rather than by
 calling `do_execute` in-process. That is deliberate: most of what goes wrong with
 a kernel — the kernelspec pointing at the wrong interpreter, the engine failing
 to boot in a fresh process, output landing on the wrong stream, a magic
-swallowing a reply — is invisible to a test that never starts a process.
+swallowing a reply — is invisible to a test that never starts a process. Because
+that boot is slow, the harness correlates each reply to its request by msg_id
+rather than reading the shell channel blind, so the readiness probes Jupyter
+sends while the engine is still coming up cannot be mistaken for a real reply.
 
 ---
 

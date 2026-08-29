@@ -47,6 +47,24 @@ from .formatters import error_html, render
 _MAGIC = re.compile(r"^\s*%%?(\w+)([ \t]+(.*))?$")
 
 
+def _flush_c_streams() -> None:
+    """Flush the C runtime's stdio buffers.
+
+    The engine's introspection commands (``\\ast``, ``\\disasm``, ``\\trace``)
+    print from C through buffered ``stdout``. When fd 1 is redirected to a pipe
+    or a file rather than a terminal that buffer is *fully* buffered, so without
+    an explicit flush the bytes sit in the buffer and are written only once the
+    redirect has been torn down -- landing on the real stdout instead of in the
+    capture. Flushing while the redirect is still in place is what puts the
+    output where ``_backslash`` can read it.
+    """
+    try:
+        import ctypes  # noqa: PLC0415
+        ctypes.CDLL(None).fflush(None)
+    except Exception:                                          # noqa: BLE001
+        pass
+
+
 class AmberNamespace:
     """``A`` inside a ``%%python`` cell: attribute access to Amber globals.
 
@@ -101,7 +119,7 @@ class AmberKernel(Kernel):
     implementation = "amber"
     implementation_version = __version__
     language = "amber"
-    language_version = "1.9.6"
+    language_version = "2.0.0"
     language_info = {
         "name": "amber",
         "mimetype": "text/x-amber",
@@ -291,8 +309,12 @@ class AmberKernel(Kernel):
                 try:
                     self.am.eval(f'. "\\\\{command} {escaped}"')
                 except Exception as exc:                           # noqa: BLE001
+                    _flush_c_streams()
                     os.dup2(saved, 1)
                     return self._error("AmberError", str(exc), [str(exc)])
+                # The engine buffers this output in C; flush it into the sink
+                # before the redirect is restored, or it is lost to real stdout.
+                _flush_c_streams()
             finally:
                 os.dup2(saved, 1)
                 os.close(saved)
